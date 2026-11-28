@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aandelen Tracker + AI Advies</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .card { transition: transform 0.15s ease, box-shadow 0.15s ease; }
+    .card:hover { transform: translateY(-2px); }
+    .positive { color: #10b981; }
+    .negative { color: #ef4444; }
+    .ai-bubble { background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%); }
+    .spinner { border: 3px solid #e5e7eb; border-top: 3px solid #3b82f6; border-radius: 50%; width: 24px; height: 24px; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .toast { animation: slideIn 0.3s ease; }
+    @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <!-- Header -->
+  <header class="bg-slate-900/80 backdrop-blur border-b border-slate-800 sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center">
+          <i class="fas fa-chart-line text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight">Aandelen Tracker</h1>
+          <p class="text-xs text-slate-400">Live prijzen · Dashboard · AI Advies</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btnRefresh" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm flex items-center gap-2 transition">
+          <i class="fas fa-sync-alt"></i> <span class="hidden sm:inline">Vernieuwen</span>
+        </button>
+        <button id="btnAi" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-sm flex items-center gap-2 transition font-medium">
+          <i class="fas fa-robot"></i> <span class="hidden sm:inline">AI Advies</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <!-- Summary cards -->
+    <section class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="card bg-slate-900 rounded-2xl p-4 border border-slate-800">
+        <p class="text-xs text-slate-400 mb-1">Totaal geïnvesteerd</p>
+        <p id="totalInvested" class="text-xl font-bold">€ 0,00</p>
+      </div>
+      <div class="card bg-slate-900 rounded-2xl p-4 border border-slate-800">
+        <p class="text-xs text-slate-400 mb-1">Huidige waarde</p>
+        <p id="totalValue" class="text-xl font-bold">€ 0,00</p>
+      </div>
+      <div class="card bg-slate-900 rounded-2xl p-4 border border-slate-800">
+        <p class="text-xs text-slate-400 mb-1">Winst / Verlies</p>
+        <p id="totalPL" class="text-xl font-bold">€ 0,00</p>
+        <p id="totalPLPct" class="text-sm mt-0.5">0,00%</p>
+      </div>
+      <div class="card bg-slate-900 rounded-2xl p-4 border border-slate-800">
+        <p class="text-xs text-slate-400 mb-1">Aandelen</p>
+        <p id="stockCount" class="text-xl font-bold">0</p>
+      </div>
+    </section>
+
+    <!-- Add form + Charts row -->
+    <div class="grid lg:grid-cols-3 gap-6">
+      <!-- Add form -->
+      <div class="lg:col-span-1 bg-slate-900 rounded-2xl p-5 border border-slate-800">
+        <h2 class="font-semibold mb-4 flex items-center gap-2">
+          <i class="fas fa-plus-circle text-blue-400"></i> Aandeel toevoegen
+        </h2>
+        <form id="addForm" class="space-y-3">
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">Ticker / Symbol *</label>
+            <input type="text" id="ticker" placeholder="bijv. AAPL, ASML.AS, TSLA" required
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase" />
+            <p class="text-[10px] text-slate-500 mt-1">Voor NL: ASML.AS · ING.AS · SHELL.AS</p>
+          </div>
+          <div>
+            <label class="text-xs text-slate-400 block mb-1">Naam (optioneel)</label>
+            <input type="text" id="name" placeholder="Apple Inc."
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs text-slate-400 block mb-1">Aankoopprijs (€) *</label>
+              <input type="number" id="buyPrice" step="0.01" min="0.01" placeholder="150.00" required
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            <div>
+              <label class="text-xs text-slate-400 block mb-1">Aantal *</label>
+              <input type="number" id="shares" step="0.001" min="0.001" value="1" required
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+          </div>
+          <button type="submit" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-2.5 rounded-xl transition flex items-center justify-center gap-2">
+            <i class="fas fa-plus"></i> Toevoegen
+          </button>
+        </form>
+      </div>
+
+      <!-- Charts -->
+      <div class="lg:col-span-2 grid sm:grid-cols-2 gap-4">
+        <div class="bg-slate-900 rounded-2xl p-4 border border-slate-800">
+          <h3 class="text-sm font-medium text-slate-300 mb-3">Verdeling (waarde)</h3>
+          <div class="h-48"><canvas id="pieChart"></canvas></div>
+        </div>
+        <div class="bg-slate-900 rounded-2xl p-4 border border-slate-800">
+          <h3 class="text-sm font-medium text-slate-300 mb-3">Prestatie per aandeel (%)</h3>
+          <div class="h-48"><canvas id="barChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Holdings table -->
+    <section class="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="font-semibold flex items-center gap-2">
+          <i class="fas fa-briefcase text-blue-400"></i> Mijn portfolio
+        </h2>
+        <span id="lastUpdate" class="text-xs text-slate-500"></span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-800/50 text-slate-400 text-xs uppercase">
+            <tr>
+              <th class="text-left px-5 py-3">Aandeel</th>
+              <th class="text-right px-4 py-3">Aankoop</th>
+              <th class="text-right px-4 py-3">Huidig</th>
+              <th class="text-right px-4 py-3">Aantal</th>
+              <th class="text-right px-4 py-3">Waarde</th>
+              <th class="text-right px-4 py-3">W/V</th>
+              <th class="text-right px-5 py-3"></th>
+            </tr>
+          </thead>
+          <tbody id="holdingsBody" class="divide-y divide-slate-800">
+            <!-- rows injected -->
+          </tbody>
+        </table>
+        <div id="emptyState" class="py-16 text-center text-slate-500">
+          <i class="fas fa-inbox text-4xl mb-3 opacity-40"></i>
+          <p>Nog geen aandelen. Voeg je eerste aandeel toe!</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI Advice panel -->
+    <section id="aiPanel" class="hidden bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="font-semibold flex items-center gap-2">
+          <i class="fas fa-robot text-blue-400"></i> AI Portfolio Advies
+        </h2>
+        <button id="closeAi" class="text-slate-400 hover:text-white"><i class="fas fa-times"></i></button>
+      </div>
+      <div class="p-5">
+        <div id="aiLoading" class="hidden flex items-center gap-3 text-slate-400 py-8 justify-center">
+          <div class="spinner"></div>
+          <span>AI analyseert je portfolio...</span>
+        </div>
+        <div id="aiContent" class="space-y-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-6 right-6 hidden z-50"></div>
+
+  <script>
+    // ========== State ==========
+    let portfolio = JSON.parse(localStorage.getItem('portfolio_v1') || '[]');
+    let pieChart = null;
+    let barChart = null;
+
+    // ========== Helpers ==========
+    const fmt = (n, dec = 2) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', minimumFractionDigits: dec, maximumFractionDigits: dec }).format(n);
+    const fmtPct = (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
+    const toast = (msg, type = 'info') => {
+      const el = document.getElementById('toast');
+      el.className = `fixed bottom-6 right-6 z-50 toast px-4 py-3 rounded-xl text-sm font-medium shadow-lg ${type === 'error' ? 'bg-red-600' : 'bg-emerald-600'}`;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 3000);
+    };
+
+    // ========== Yahoo Finance via CORS proxy ==========
+    async function fetchPrice(ticker) {
+      const url = `https://proxy.cors.dev/https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1d&interval=1d`;
+      const res = await fetch(url, { credentials: 'omit' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const meta = data?.chart?.result?.[0]?.meta;
+      if (!meta || meta.regularMarketPrice == null) throw new Error('Geen prijs gevonden');
+      return {
+        price: meta.regularMarketPrice,
+        currency: meta.currency || 'USD',
+        name: meta.longName || meta.shortName || ticker,
+        prevClose: meta.chartPreviousClose || meta.previousClose
+      };
+    }
+
+    // ========== Portfolio ops ==========
+    function save() {
+      localStorage.setItem('portfolio_v1', JSON.stringify(portfolio));
+    }
+
+    function addStock(ticker, name, buyPrice, shares) {
+      const existing = portfolio.find(p => p.ticker === ticker.toUpperCase());
+      if (existing) {
+        // average cost
+        const totalShares = existing.shares + shares;
+        const totalCost = (existing.buyPrice * existing.shares) + (buyPrice * shares);
+        existing.buyPrice = totalCost / totalShares;
+        existing.shares = totalShares;
+        if (name) existing.name = name;
+      } else {
+        portfolio.push({
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          ticker: ticker.toUpperCase(),
+          name: name || ticker.toUpperCase(),
+          buyPrice: +buyPrice,
+          shares: +shares,
+          currentPrice: null,
+          lastUpdated: null
+        });
+      }
+      save();
+    }
+
+    function removeStock(id) {
+      portfolio = portfolio.filter(p => p.id !== id);
+      save();
+      render();
+      toast('Aandeel verwijderd');
+    }
+
+    // ========== Update prices ==========
+    async function updateAllPrices() {
+      if (portfolio.length === 0) return;
+      const btn = document.getElementById('btnRefresh');
+      btn.disabled = true;
+      btn.innerHTML = '<div class="spinner inline-block w-4 h-4"></div>';
+
+      const results = await Promise.allSettled(
+        portfolio.map(async (p) => {
+          try {
+            const data = await fetchPrice(p.ticker);
+            p.currentPrice = data.price;
+            p.name = data.name || p.name;
+            p.currency = data.currency;
+            p.lastUpdated = new Date().toISOString();
+            return true;
+          } catch (e) {
+            console.warn(p.ticker, e);
+            return false;
+          }
+        })
+      );
+      save();
+      render();
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-sync-alt"></i> <span class="hidden sm:inline">Vernieuwen</span>';
+      const ok = results.filter(r => r.status === 'fulfilled' && r.value).length;
+      toast(`${ok}/${portfolio.length} prijzen bijgewerkt`);
+    }
+
+    // ========== Render ==========
+    function render() {
+      const body = document.getElementById('holdingsBody');
+      const empty = document.getElementById('emptyState');
+      body.innerHTML = '';
+
+      let totalInvested = 0;
+      let totalValue = 0;
+
+      if (portfolio.length === 0) {
+        empty.classList.remove('hidden');
+      } else {
+        empty.classList.add('hidden');
+        portfolio.forEach(p => {
+          const invested = p.buyPrice * p.shares;
+          const value = (p.currentPrice ?? p.buyPrice) * p.shares;
+          const pl = value - invested;
+          const plPct = invested ? (pl / invested) * 100 : 0;
+          totalInvested += invested;
+          totalValue += value;
+
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-800/40';
+          tr.innerHTML = `
+            <td class="px-5 py-3">
+              <div class="font-medium">${p.ticker}</div>
+              <div class="text-xs text-slate-400 truncate max-w-[140px]">${p.name}</div>
+            </td>
+            <td class="text-right px-4 py-3">${fmt(p.buyPrice)}</td>
+            <td class="text-right px-4 py-3">${p.currentPrice != null ? fmt(p.currentPrice) : '<span class="text-slate-500">—</span>'}</td>
+            <td class="text-right px-4 py-3">${p.shares}</td>
+            <td class="text-right px-4 py-3">${fmt(value)}</td>
+            <td class="text-right px-4 py-3">
+              <div class="${pl >= 0 ? 'positive' : 'negative'} font-medium">${fmt(pl)}</div>
+              <div class="text-xs ${pl >= 0 ? 'positive' : 'negative'}">${fmtPct(plPct)}</div>
+            </td>
+            <td class="text-right px-5 py-3">
+              <button onclick="removeStock('${p.id}')" class="text-slate-500 hover:text-red-400 transition" title="Verwijderen">
+                <i class="fas fa-trash-alt"></i>
+              </button>
+            </td>
+          `;
+          body.appendChild(tr);
+        });
+      }
+
+      const totalPL = totalValue - totalInvested;
+      const totalPLPct = totalInvested ? (totalPL / totalInvested) * 100 : 0;
+
+      document.getElementById('totalInvested').textContent = fmt(totalInvested);
+      document.getElementById('totalValue').textContent = fmt(totalValue);
+      const plEl = document.getElementById('totalPL');
+      plEl.textContent = fmt(totalPL);
+      plEl.className = `text-xl font-bold ${totalPL >= 0 ? 'positive' : 'negative'}`;
+      const pctEl = document.getElementById('totalPLPct');
+      pctEl.textContent = fmtPct(totalPLPct);
+      pctEl.className = `text-sm mt-0.5 ${totalPL >= 0 ? 'positive' : 'negative'}`;
+      document.getElementById('stockCount').textContent = portfolio.length;
+
+      const latest = portfolio.filter(p => p.lastUpdated).map(p => new Date(p.lastUpdated)).sort((a,b)=>b-a)[0];
+      document.getElementById('lastUpdate').textContent = latest
+        ? 'Laatst bijgewerkt: ' + latest.toLocaleString('nl-NL')
+        : '';
+
+      updateCharts(totalValue);
+    }
+
+    function updateCharts(totalValue) {
+      const labels = portfolio.map(p => p.ticker);
+      const values = portfolio.map(p => (p.currentPrice ?? p.buyPrice) * p.shares);
+      const perfs = portfolio.map(p => {
+        const inv = p.buyPrice * p.shares;
+        const val = (p.currentPrice ?? p.buyPrice) * p.shares;
+        return inv ? ((val - inv) / inv) * 100 : 0;
+      });
+
+      // Pie
+      if (pieChart) pieChart.destroy();
+      const pieCtx = document.getElementById('pieChart').getContext('2d');
+      pieChart = new Chart(pieCtx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor: ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#06b6d4','#84cc16'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { color: '#94a3b8', boxWidth: 12, font: { size: 11 } } }
+          }
+        }
+      });
+
+      // Bar
+      if (barChart) barChart.destroy();
+      const barCtx = document.getElementById('barChart').getContext('2d');
+      barChart = new Chart(barCtx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Rendement %',
+            data: perfs,
+            backgroundColor: perfs.map(v => v >= 0 ? '#10b981' : '#ef4444'),
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    // ========== AI Advice (client-side smart analysis) ==========
+    function generateAiAdvice() {
+      if (portfolio.length === 0) {
+        return {
+          title: 'Lege portfolio',
+          points: ['Voeg eerst een paar aandelen toe zodat ik iets zinnigs kan zeggen. 📈']
+        };
+      }
+
+      const items = portfolio.map(p => {
+        const inv = p.buyPrice * p.shares;
+        const val = (p.currentPrice ?? p.buyPrice) * p.shares;
+        const pl = val - inv;
+        const pct = inv ? (pl / inv) * 100 : 0;
+        return { ...p, inv, val, pl, pct };
+      });
+
+      const totalInv = items.reduce((s, i) => s + i.inv, 0);
+      const totalVal = items.reduce((s, i) => s + i.val, 0);
+      const totalPct = totalInv ? ((totalVal - totalInv) / totalInv) * 100 : 0;
+
+      const winners = items.filter(i => i.pct > 0).sort((a,b) => b.pct - a.pct);
+      const losers = items.filter(i => i.pct < 0).sort((a,b) => a.pct - b.pct);
+      const biggest = items.sort((a,b) => b.val - a.val)[0];
+      const concentration = biggest ? (biggest.val / totalVal) * 100 : 0;
+
+      const points = [];
+
+      // Overall
+      if (totalPct > 15) {
+        points.push(`🔥 Sterke prestatie! Je portfolio staat op <strong>${fmtPct(totalPct)}</strong>. Overweeg of je een deel van de winst wilt veiligstellen.`);
+      } else if (totalPct > 5) {
+        points.push(`✅ Netjes in de plus: <strong>${fmtPct(totalPct)}</strong>. Houd de trend in de gaten en blijf gedisciplineerd.`);
+      } else if (totalPct > -5) {
+        points.push(`⚖️ Bijna break-even (${fmtPct(totalPct)}). Dit is normaal op korte termijn – focus op de lange horizon.`);
+      } else if (totalPct > -15) {
+        points.push(`📉 Portfolio staat op <strong>${fmtPct(totalPct)}</strong>. Geen paniek verkopen. Check of de fundamentals van je posities nog kloppen.`);
+      } else {
+        points.push(`🚨 Grote daling (${fmtPct(totalPct)}). Evalueer of je thesis nog geldig is. Eventueel herijken of bijkopen als je overtuigd bent.`);
+      }
+
+      // Concentration
+      if (concentration > 50) {
+        points.push(`⚠️ <strong>${biggest.ticker}</strong> is ${concentration.toFixed(0)}% van je portfolio. Overweeg spreiding om risico te verlagen.`);
+      } else if (concentration > 35) {
+        points.push(`📊 ${biggest.ticker} weegt zwaar (${concentration.toFixed(0)}%). Dat is oké als het je overtuiging is, maar diversificatie blijft verstandig.`);
+      } else {
+        points.push(`👍 Goede spreiding: grootste positie is ${concentration.toFixed(0)}% (${biggest.ticker}).`);
+      }
+
+      // Winners / losers
+      if (winners.length) {
+        const top = winners[0];
+        points.push(`🏆 Beste performer: <strong>${top.ticker}</strong> met ${fmtPct(top.pct)}. Laat winnaars lopen, maar herbalanceer af en toe.`);
+      }
+      if (losers.length) {
+        const bot = losers[0];
+        points.push(`🧊 Zwakste: <strong>${bot.ticker}</strong> (${fmtPct(bot.pct)}). Bepaal of dit een tijdelijke dip is of een structureel probleem.`);
+      }
+
+      // Count & suggestions
+      if (portfolio.length < 3) {
+        points.push(`💡 Je hebt maar ${portfolio.length} positie(s). Meer spreiding (bijv. 5–10 kwaliteitsaandelen of een index-ETF) verlaagt meestal het risico.`);
+      } else if (portfolio.length > 15) {
+        points.push(`📚 ${portfolio.length} posities is veel. Soms is “minder maar beter” effectiever – overweeg consolidatie.`);
+      }
+
+      // Simple sector-agnostic tip
+      points.push(`🤖 Algemeen AI-tip: beleg alleen geld dat je 5+ jaar kunt missen, en laat je niet leiden door dagelijkse koersbewegingen. Dollar-cost averaging werkt voor de meeste mensen.`);
+
+      return {
+        title: totalPct >= 0 ? 'Positief beeld' : 'Voorzichtigheid geboden',
+        summary: `Totaal rendement: ${fmtPct(totalPct)} · ${portfolio.length} posities · Waarde ${fmt(totalVal)}`,
+        points
+      };
+    }
+
+    function showAiAdvice() {
+      const panel = document.getElementById('aiPanel');
+      const loading = document.getElementById('aiLoading');
+      const content = document.getElementById('aiContent');
+      panel.classList.remove('hidden');
+      loading.classList.remove('hidden');
+      content.innerHTML = '';
+
+      // Fake thinking delay for "AI feel"
+      setTimeout(() => {
+        loading.classList.add('hidden');
+        const advice = generateAiAdvice();
+        content.innerHTML = `
+          <div class="ai-bubble rounded-2xl p-4 text-white mb-4">
+            <div class="flex items-center gap-2 mb-2">
+              <i class="fas fa-robot"></i>
+              <span class="font-semibold">Grok Portfolio Coach</span>
+            </div>
+            <p class="text-sm opacity-90">${advice.summary || ''}</p>
+          </div>
+          <h3 class="font-medium text-slate-200 mb-3">${advice.title}</h3>
+          <ul class="space-y-3">
+            ${advice.points.map(p => `<li class="flex gap-3 text-sm text-slate-300"><span class="text-blue-400 mt-0.5">▸</span><span>${p}</span></li>`).join('')}
+          </ul>
+          <p class="text-xs text-slate-500 mt-6">Dit is geen financieel advies. Doe altijd eigen research of raadpleeg een adviseur.</p>
+        `;
+        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 900 + Math.random() * 600);
+    }
+
+    // ========== Events ==========
+    document.getElementById('addForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ticker = document.getElementById('ticker').value.trim().toUpperCase();
+      const name = document.getElementById('name').value.trim();
+      const buyPrice = parseFloat(document.getElementById('buyPrice').value);
+      const shares = parseFloat(document.getElementById('shares').value);
+      if (!ticker || !buyPrice || !shares) return;
+
+      addStock(ticker, name, buyPrice, shares);
+      document.getElementById('addForm').reset();
+      document.getElementById('shares').value = 1;
+      render();
+      toast(`${ticker} toegevoegd`);
+
+      // Fetch price right away
+      try {
+        const data = await fetchPrice(ticker);
+        const p = portfolio.find(x => x.ticker === ticker);
+        if (p) {
+          p.currentPrice = data.price;
+          p.name = data.name || p.name;
+          p.lastUpdated = new Date().toISOString();
+          save();
+          render();
+        }
+      } catch (err) {
+        toast(`Prijs voor ${ticker} niet gevonden – check de ticker`, 'error');
+      }
+    });
+
+    document.getElementById('btnRefresh').addEventListener('click', updateAllPrices);
+    document.getElementById('btnAi').addEventListener('click', showAiAdvice);
+    document.getElementById('closeAi').addEventListener('click', () => {
+      document.getElementById('aiPanel').classList.add('hidden');
+    });
+
+    // Initial render + auto update if we have data
+    render();
+    if (portfolio.length > 0) {
+      updateAllPrices();
+    }
+  </script>
+</body>
+</html>
